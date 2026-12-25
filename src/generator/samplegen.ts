@@ -41,6 +41,7 @@ const env = new nunjucks.Environment(
 env.addFilter('unRegex', filters.unRegex);
 env.addFilter('cleanPropertyName', filters.cleanPropertyName);
 env.addFilter('cleanComments', filters.cleanComments);
+env.addFilter('quote', filters.quote);
 
 interface SampleData {
   api: Schema;

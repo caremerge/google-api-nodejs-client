@@ -34,8 +34,38 @@ export function isSimpleType(type: string): boolean {
 }
 
 export function cleanPropertyName(prop: string) {
-  const match = prop.match(/[-@.]/);
-  return match ? `'${prop}'` : prop;
+  return /^[A-Za-z_$][\w$]*$/.test(prop) ? prop : quote(prop);
+}
+
+/**
+ * Escape a string so it can be placed between single quotes in generated
+ * source without terminating the literal.
+ * @param str - String to escape
+ */
+export function escapeString(str: string) {
+  return String(str)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+/**
+ * Render a value as a single quoted string literal.
+ * @param str - String to quote
+ */
+export function quote(str: string) {
+  return `'${escapeString(str)}'`;
+}
+
+/**
+ * Render a list of values as comma separated string literals.
+ * @param items - Values to quote
+ */
+export function quoteList(items?: string[]) {
+  return Array.isArray(items) ? items.map(quote).join(', ') : '';
 }
 
 export function camelify(name: string) {
@@ -94,6 +124,19 @@ export function cleanComments(str?: string) {
     .replace(/>/g, '\\>');
 }
 
+/**
+ * Keep text, such as a code example, from closing the block comment it is
+ * placed in. Unlike `cleanComments`, braces are left intact so code stays
+ * readable.
+ * @param str - String to process
+ */
+export function cleanBlockComment(str?: string) {
+  if (!str) {
+    return '';
+  }
+  return String(str).replace(/\*\//g, '*\\/');
+}
+
 export function getPathParams(params: SchemaParameters) {
   const pathParams = new Array<string>();
   if (typeof params !== 'object') {
@@ -128,7 +171,7 @@ const RESERVED_PARAMS = ['resource', 'media', 'auth'];
  * @return Resulting built URL
  */
 export function buildurl(input?: string) {
-  return input ? `'${input}'`.replace(/([^:]\/)\/+/g, '$1') : '';
+  return input ? quote(input).replace(/([^:]\/)\/+/g, '$1') : '';
 }
 
 /**

@@ -51,6 +51,24 @@ export const gfs = {
 };
 
 /**
+ * Discovery documents are turned into code, so only fetch them from Google.
+ * @param url URL of a single API's discovery document
+ */
+export function isAllowedDiscoveryUrl(url: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  return (
+    parsed.protocol === 'https:' &&
+    (parsed.hostname === 'googleapis.com' ||
+      parsed.hostname.endsWith('.googleapis.com'))
+  );
+}
+
+/**
  * Download all discovery documents into the /discovery directory.
  * @param options
  */
@@ -80,6 +98,10 @@ export async function downloadDiscoveryDocs(
       );
       const url = api.discoveryRestUrl;
       const changeSet: ChangeSet = {api, changes: []};
+      if (!isAllowedDiscoveryUrl(url)) {
+        console.error(`Skipping discovery doc outside googleapis.com: ${url}`);
+        return changeSet;
+      }
       try {
         const res = await request<{}>({url});
         // The keys in the downloaded JSON come back in an arbitrary order from

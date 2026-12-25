@@ -58,6 +58,29 @@ describe(__filename, () => {
     assert.strictEqual(filters.buildurl(original), expected);
   });
 
+  it('should escape quotes and line breaks in urls', () => {
+    const original = "https://example.com/' + x + '\\\n\r\u2028";
+    const expected = "'https://example.com/\\' + x + \\'\\\\\\n\\r\\u2028'";
+    assert.strictEqual(filters.buildurl(original), expected);
+  });
+
+  it('should quote and escape unsafe property names', () => {
+    assert.strictEqual(filters.cleanPropertyName('name'), 'name');
+    assert.strictEqual(filters.cleanPropertyName('$ref'), '$ref');
+    assert.strictEqual(filters.cleanPropertyName("it's\n}"), "'it\\'s\\n}'");
+  });
+
+  it('should quote each item in a list', () => {
+    assert.strictEqual(filters.quoteList(['a', "b'"]), "'a', 'b\\''");
+    assert.strictEqual(filters.quoteList(undefined), '');
+  });
+
+  it('should keep examples from closing a block comment', () => {
+    const example = 'const a = {b: 1}; */ run(); /*';
+    const expected = 'const a = {b: 1}; *\\/ run(); /*';
+    assert.strictEqual(filters.cleanBlockComment(example), expected);
+  });
+
   it('should find resource params', () => {
     const withResource = {
       parameters: {

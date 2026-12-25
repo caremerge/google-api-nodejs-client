@@ -55,9 +55,9 @@ interface StandardParameters {
 }
 
 /**
- * {{ api.title }}
+ * {{ api.title | cleanBlockComment }}
  *
- * {{ api.description | replace("\n", "\n * ") }}
+ * {{ api.description | cleanBlockComment | replace("\n", "\n * ") }}
  *
  * @example
  * ```js
@@ -130,7 +130,7 @@ export interface Schema${{ schema.id }} {
         /**
          * {{ p.description|cleanComments|safe|replace("\n", "\n * ") }}
          */
-        {{ pname|getSafeParamName }}?: {{ p.type }}{% if p.repeated %}[]{% endif %};
+        {{ pname|getSafeParamName|cleanPropertyName|safe }}?: {{ p.type }}{% if p.repeated %}[]{% endif %};
         {% endfor %}
       {% endif %}
 
