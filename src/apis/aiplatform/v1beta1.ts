@@ -25,15 +25,128 @@ import {
   BaseExternalAccountClient,
   GaxiosPromise,
   GoogleConfigurable,
-  createAPIRequest,
+  createAPIRequest as createUncheckedAPIRequest,
   MethodOptions,
   StreamMethodOptions,
   GlobalOptions,
   GoogleAuth,
   BodyResponseCallback,
   APIRequestContext,
+  APIRequestParams,
 } from 'googleapis-common';
 import {Readable} from 'stream';
+
+interface PathCheckedAPIRequestParams extends APIRequestParams {
+  pathParamPatterns?: {[name: string]: string};
+}
+
+/**
+ * Check the values bound to URL template path variables. A `.` or `..`
+ * segment would be resolved out of the path, so it is rejected. Reserved
+ * expansion (`{+name}`) leaves `/`, `?` and `#` unencoded, so those values
+ * must also match their discovery pattern, and `?` and `#` are percent-encoded
+ * so they stay part of the path.
+ */
+function checkPathParams(
+  parameters: PathCheckedAPIRequestParams
+): APIRequestParams {
+  const patterns = parameters.pathParamPatterns || {};
+  const options = parameters.options || {};
+  const context = parameters.context;
+  // Same precedence createAPIRequest uses when merging params.
+  const values: {[name: string]: unknown} = {};
+  [
+    context?.google?._options?.params,
+    context?._options?.params,
+    options.params,
+    parameters.params,
+  ].forEach(source => {
+    Object.keys(source || {}).forEach(key => {
+      if (source[key] !== undefined) {
+        values[key] = source[key];
+      }
+    });
+  });
+
+  let params = parameters.params;
+  const expression = /\{([^}]*)\}/g;
+  for (const template of [options.url, parameters.mediaUrl]) {
+    let match: RegExpExecArray | null;
+    while ((match = expression.exec(String(template || ''))) !== null) {
+      const operator = /^[+#./;?&]/.test(match[1]) ? match[1][0] : '';
+      if (operator === '?' || operator === '&') {
+        continue;
+      }
+      const reserved = operator === '+' || operator === '#';
+      const names = match[1]
+        .slice(operator.length)
+        .split(',')
+        .map(n => n.replace(/(\*|:\d+)$/, ''));
+      for (const name of names) {
+        // createAPIRequest maps `name_` to `name`, e.g. `resource_`.
+        const key = values[`${name}_`] !== undefined ? `${name}_` : name;
+        const value = values[key];
+        if (value === undefined) {
+          continue;
+        }
+        if (value !== null && typeof value === 'object') {
+          throw new Error(`Path parameter "${name}" must be a string.`);
+        }
+        const text = value === null ? '' : String(value);
+        const segments = reserved ? text.split('/') : [text];
+        if (segments.some(s => /^(\.|%2e){1,2}$/i.test(s))) {
+          throw new Error(
+            `Path parameter "${name}" must not contain "." or ".." segments.`
+          );
+        }
+        if (!reserved) {
+          continue;
+        }
+        const pattern = patterns[name];
+        if (pattern && !new RegExp(pattern).test(text)) {
+          throw new Error(
+            `Path parameter "${name}" does not match the pattern "${pattern}".`
+          );
+        }
+        const encoded = text.replace(/\?/g, '%3F').replace(/#/g, '%23');
+        if (encoded !== text) {
+          params = Object.assign({}, params, {[key]: encoded});
+        }
+      }
+    }
+  }
+  return params === parameters.params
+    ? parameters
+    : Object.assign({}, parameters, {params});
+}
+
+function createAPIRequest<T>(
+  parameters: PathCheckedAPIRequestParams
+): GaxiosPromise<T>;
+function createAPIRequest<T>(
+  parameters: PathCheckedAPIRequestParams,
+  callback: BodyResponseCallback<T>
+): void;
+function createAPIRequest<T>(
+  parameters: PathCheckedAPIRequestParams,
+  callback?: BodyResponseCallback<T>
+): void | GaxiosPromise<T> {
+  let checked: APIRequestParams;
+  try {
+    checked = checkPathParams(parameters);
+  } catch (e) {
+    const rejected = Promise.reject(e);
+    if (callback) {
+      rejected.catch(callback);
+      return;
+    }
+    return rejected;
+  }
+  if (callback) {
+    return createUncheckedAPIRequest<T>(checked, callback);
+  }
+  return createUncheckedAPIRequest<T>(checked);
+}
 
 export namespace aiplatform_v1beta1 {
   export interface Options extends GlobalOptions {
@@ -15819,6 +15932,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {name: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -15913,6 +16027,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {name: '^projects/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -16040,6 +16155,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/batchPredictionJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -16135,6 +16253,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -16229,6 +16348,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/batchPredictionJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -16321,6 +16443,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/batchPredictionJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -16418,6 +16543,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -16583,6 +16709,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/customJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -16677,6 +16806,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -16770,6 +16900,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/customJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -16861,6 +16994,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/customJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -16957,6 +17093,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -17119,6 +17256,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/customJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -17207,6 +17347,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/customJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -17299,6 +17442,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/customJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -17394,6 +17540,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/customJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -17491,6 +17640,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/customJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -17646,6 +17798,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/dataLabelingJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -17741,6 +17896,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -17835,6 +17991,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/dataLabelingJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -17926,6 +18085,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/dataLabelingJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -18022,6 +18184,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -18188,6 +18351,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/dataLabelingJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -18276,6 +18442,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/dataLabelingJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -18368,6 +18537,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/dataLabelingJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -18463,6 +18635,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/dataLabelingJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -18560,6 +18735,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/dataLabelingJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -18731,6 +18909,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -18822,6 +19001,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -18916,6 +19098,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -19007,6 +19192,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -19103,6 +19291,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -19197,6 +19388,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -19290,6 +19482,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -19387,6 +19582,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['dataset'],
         pathParams: ['dataset'],
+        pathParamPatterns: {
+          dataset: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -19650,6 +19848,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/annotationSpecs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -19762,6 +19963,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/annotationSpecs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -19850,6 +20054,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/annotationSpecs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -19942,6 +20149,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/annotationSpecs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -20037,6 +20247,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/annotationSpecs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -20134,6 +20347,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/annotationSpecs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -20298,6 +20514,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -20435,6 +20654,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataItems/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -20563,6 +20786,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataItems/[^/]+/annotations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -20651,6 +20877,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataItems/[^/]+/annotations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -20743,6 +20972,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataItems/[^/]+/annotations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -20838,6 +21070,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataItems/[^/]+/annotations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -20935,6 +21170,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataItems/[^/]+/annotations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -21085,6 +21323,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataItems/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -21173,6 +21414,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataItems/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -21265,6 +21509,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataItems/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -21360,6 +21607,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataItems/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -21457,6 +21707,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataItems/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -21611,6 +21864,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -21703,6 +21959,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/datasetVersions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -21795,6 +22054,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/datasetVersions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -21892,6 +22154,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -21989,6 +22254,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/datasetVersions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -22152,6 +22420,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -22240,6 +22511,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -22332,6 +22606,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -22427,6 +22704,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -22524,6 +22804,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -22680,6 +22963,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/savedQueries/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -22775,6 +23061,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -22910,6 +23199,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/savedQueries/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -22998,6 +23290,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/savedQueries/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -23090,6 +23385,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/savedQueries/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -23185,6 +23483,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/savedQueries/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -23282,6 +23583,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/savedQueries/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -23440,6 +23744,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -23532,6 +23837,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/deploymentResourcePools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -23624,6 +23932,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/deploymentResourcePools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -23720,6 +24031,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -23816,6 +24128,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['deploymentResourcePool'],
         pathParams: ['deploymentResourcePool'],
+        pathParamPatterns: {
+          deploymentResourcePool:
+            '^projects/[^/]+/locations/[^/]+/deploymentResourcePools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -23973,6 +24289,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/deploymentResourcePools/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -24061,6 +24380,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/deploymentResourcePools/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -24153,6 +24475,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/deploymentResourcePools/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -24248,6 +24573,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/deploymentResourcePools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -24345,6 +24673,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/deploymentResourcePools/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -24506,6 +24837,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/edgeDevices/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -24594,6 +24928,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/edgeDevices/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -24686,6 +25023,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/edgeDevices/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -24781,6 +25121,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/edgeDevices/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -24878,6 +25221,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/edgeDevices/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -25036,6 +25382,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -25132,6 +25481,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -25228,6 +25580,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -25319,6 +25672,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -25413,6 +25769,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -25508,6 +25867,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -25605,6 +25967,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -25701,6 +26066,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -25798,6 +26166,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['model'],
         pathParams: ['model'],
+        pathParamPatterns: {
+          model: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -25891,6 +26262,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -25986,6 +26360,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -26080,6 +26457,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -26177,6 +26555,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -26268,6 +26649,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -26364,6 +26748,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -26456,6 +26843,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -26550,6 +26940,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -26645,6 +27038,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -26740,6 +27136,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['model'],
         pathParams: ['model'],
+        pathParamPatterns: {
+          model: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -26837,6 +27236,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -26934,6 +27336,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -27292,6 +27697,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -27380,6 +27788,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -27472,6 +27883,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -27567,6 +27981,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -27664,6 +28081,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/endpoints/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -27823,6 +28243,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/evaluationTasks/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -27915,6 +28338,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/evaluationTasks/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -28010,6 +28436,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/evaluationTasks/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -28107,6 +28536,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/evaluationTasks/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -28260,6 +28692,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/exampleStores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -28348,6 +28783,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/exampleStores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -28440,6 +28878,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/exampleStores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -28535,6 +28976,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/exampleStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -28632,6 +29076,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/exampleStores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -28794,6 +29241,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensionControllers/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -28882,6 +29332,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensionControllers/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -28974,6 +29427,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensionControllers/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -29069,6 +29525,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensionControllers/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -29166,6 +29625,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensionControllers/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -29324,6 +29786,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -29418,6 +29883,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -29511,6 +29979,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -29607,6 +30078,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -29701,6 +30173,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -29794,6 +30267,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -29890,6 +30366,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -30092,6 +30571,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+/deployments/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -30180,6 +30662,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+/deployments/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -30272,6 +30757,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+/deployments/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -30367,6 +30855,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+/deployments/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -30464,6 +30955,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+/deployments/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -30614,6 +31108,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -30702,6 +31199,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -30794,6 +31294,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -30889,6 +31392,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -30986,6 +31492,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/extensions/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -31146,6 +31655,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -31237,6 +31747,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -31328,6 +31841,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -31424,6 +31940,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -31517,6 +32034,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -31698,6 +32218,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -31790,6 +32313,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+/features/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -31882,6 +32408,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+/features/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -31979,6 +32508,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -32073,6 +32605,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+/features/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -32246,6 +32781,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+/features/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -32338,6 +32876,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+/features/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -32433,6 +32974,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+/features/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -32530,6 +33074,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+/features/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -32670,6 +33217,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -32762,6 +33312,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -32857,6 +33410,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -32954,6 +33510,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureGroups/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -33111,6 +33670,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -33203,6 +33763,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -33295,6 +33858,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -33390,6 +33956,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -33485,6 +34055,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -33579,6 +34150,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -33672,6 +34246,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -33767,6 +34345,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -33989,6 +34571,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -34081,6 +34666,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -34175,6 +34763,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['featureView'],
         pathParams: ['featureView'],
+        pathParamPatterns: {
+          featureView:
+            '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -34269,6 +34861,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -34364,6 +34959,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -34459,6 +35058,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -34553,6 +35155,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -34647,6 +35252,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['featureView'],
         pathParams: ['featureView'],
+        pathParamPatterns: {
+          featureView:
+            '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -34742,6 +35351,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -34836,6 +35449,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['featureView'],
         pathParams: ['featureView'],
+        pathParamPatterns: {
+          featureView:
+            '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -34933,6 +35550,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['featureView'],
         pathParams: ['featureView'],
+        pathParamPatterns: {
+          featureView:
+            '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -35030,6 +35651,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -35287,6 +35912,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+/featureViewSyncs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -35384,6 +36012,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -35512,6 +36144,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -35604,6 +36239,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -35699,6 +36337,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -35796,6 +36437,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/featureViews/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -35936,6 +36580,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -36028,6 +36675,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -36123,6 +36773,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -36220,6 +36873,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featureOnlineStores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -36372,6 +37028,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['featurestore'],
         pathParams: ['featurestore'],
+        pathParamPatterns: {
+          featurestore: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -36466,6 +37125,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -36557,6 +37217,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -36648,6 +37311,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -36743,6 +37409,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -36837,6 +37506,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -36930,6 +37600,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -37024,6 +37697,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['location'],
         pathParams: ['location'],
+        pathParamPatterns: {location: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -37119,6 +37793,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -37214,6 +37891,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -37473,6 +38153,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -37565,6 +38248,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -37659,6 +38345,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['entityType'],
         pathParams: ['entityType'],
+        pathParamPatterns: {
+          entityType:
+            '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -37753,6 +38443,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['entityType'],
         pathParams: ['entityType'],
+        pathParamPatterns: {
+          entityType:
+            '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -37845,6 +38539,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -37940,6 +38637,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -38034,6 +38735,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['entityType'],
         pathParams: ['entityType'],
+        pathParamPatterns: {
+          entityType:
+            '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -38129,6 +38834,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -38223,6 +38931,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -38320,6 +39031,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['entityType'],
         pathParams: ['entityType'],
+        pathParamPatterns: {
+          entityType:
+            '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -38415,6 +39130,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -38509,6 +39228,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['entityType'],
         pathParams: ['entityType'],
+        pathParamPatterns: {
+          entityType:
+            '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -38606,6 +39329,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -38702,6 +39429,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['entityType'],
         pathParams: ['entityType'],
+        pathParamPatterns: {
+          entityType:
+            '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -38995,6 +39726,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -39090,6 +39825,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -39182,6 +39921,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+/features/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -39274,6 +40016,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+/features/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -39371,6 +40116,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -39465,6 +40214,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+/features/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -39655,6 +40407,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+/features/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -39743,6 +40498,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+/features/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -39835,6 +40593,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+/features/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -39930,6 +40691,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+/features/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -40027,6 +40791,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+/features/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -40177,6 +40944,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -40265,6 +41035,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -40357,6 +41130,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -40452,6 +41228,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -40549,6 +41328,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/entityTypes/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -40699,6 +41481,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -40787,6 +41572,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -40879,6 +41667,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -40974,6 +41765,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -41071,6 +41865,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/featurestores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -41226,6 +42023,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/hyperparameterTuningJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -41320,6 +42120,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -41414,6 +42215,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/hyperparameterTuningJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -41506,6 +42310,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/hyperparameterTuningJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -41602,6 +42409,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -41764,6 +42572,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/hyperparameterTuningJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -41852,6 +42663,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/hyperparameterTuningJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -41944,6 +42758,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/hyperparameterTuningJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -42039,6 +42856,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/hyperparameterTuningJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -42136,6 +42956,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/hyperparameterTuningJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -42292,6 +43115,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -42383,6 +43207,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -42478,6 +43305,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['indexEndpoint'],
         pathParams: ['indexEndpoint'],
+        pathParamPatterns: {
+          indexEndpoint:
+            '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -42573,6 +43404,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['indexEndpoint'],
         pathParams: ['indexEndpoint'],
+        pathParamPatterns: {
+          indexEndpoint:
+            '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -42666,6 +43501,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -42762,6 +43600,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -42858,6 +43697,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['indexEndpoint'],
         pathParams: ['indexEndpoint'],
+        pathParamPatterns: {
+          indexEndpoint:
+            '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -42949,6 +43792,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -43045,6 +43891,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['indexEndpoint'],
         pathParams: ['indexEndpoint'],
+        pathParamPatterns: {
+          indexEndpoint:
+            '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -43142,6 +43992,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['indexEndpoint'],
         pathParams: ['indexEndpoint'],
+        pathParamPatterns: {
+          indexEndpoint:
+            '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -43366,6 +44220,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -43454,6 +44311,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -43546,6 +44406,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -43641,6 +44504,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -43738,6 +44604,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexEndpoints/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -43895,6 +44764,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -43986,6 +44856,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -44077,6 +44950,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -44173,6 +45049,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -44266,6 +45143,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -44361,6 +45241,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['index'],
         pathParams: ['index'],
+        pathParamPatterns: {
+          index: '^projects/[^/]+/locations/[^/]+/indexes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -44458,6 +45341,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['index'],
         pathParams: ['index'],
+        pathParamPatterns: {
+          index: '^projects/[^/]+/locations/[^/]+/indexes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -44648,6 +45534,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexes/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -44736,6 +45625,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexes/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -44828,6 +45720,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexes/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -44923,6 +45818,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -45020,6 +45918,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/indexes/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -45192,6 +46093,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -45283,6 +46185,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -45374,6 +46279,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -45470,6 +46378,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -45629,6 +46538,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -45723,6 +46635,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/artifacts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -45815,6 +46730,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/artifacts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -45912,6 +46830,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -46006,6 +46927,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/artifacts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -46103,6 +47027,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -46197,6 +47124,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['artifact'],
         pathParams: ['artifact'],
+        pathParamPatterns: {
+          artifact:
+            '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/artifacts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -46402,6 +47333,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/artifacts/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -46490,6 +47424,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/artifacts/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -46582,6 +47519,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/artifacts/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -46677,6 +47617,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/artifacts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -46774,6 +47717,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/artifacts/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -46932,6 +47878,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['context'],
         pathParams: ['context'],
+        pathParamPatterns: {
+          context:
+            '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/contexts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -47029,6 +47979,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['context'],
         pathParams: ['context'],
+        pathParamPatterns: {
+          context:
+            '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/contexts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -47126,6 +48080,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -47220,6 +48177,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/contexts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -47312,6 +48272,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/contexts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -47409,6 +48372,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -47503,6 +48469,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/contexts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -47600,6 +48569,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -47694,6 +48666,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['context'],
         pathParams: ['context'],
+        pathParamPatterns: {
+          context:
+            '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/contexts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -47790,6 +48766,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['context'],
         pathParams: ['context'],
+        pathParamPatterns: {
+          context:
+            '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/contexts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -48027,6 +49007,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/contexts/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -48115,6 +49098,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/contexts/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -48207,6 +49193,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/contexts/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -48302,6 +49291,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/contexts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -48399,6 +49391,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/contexts/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -48558,6 +49553,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['execution'],
         pathParams: ['execution'],
+        pathParamPatterns: {
+          execution:
+            '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/executions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -48655,6 +49654,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -48749,6 +49751,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/executions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -48841,6 +49846,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/executions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -48938,6 +49946,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -49032,6 +50043,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/executions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -49129,6 +50143,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -49223,6 +50240,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['execution'],
         pathParams: ['execution'],
+        pathParamPatterns: {
+          execution:
+            '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/executions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -49432,6 +50453,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/executions/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -49520,6 +50544,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/executions/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -49612,6 +50639,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/executions/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -49707,6 +50737,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/executions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -49804,6 +50837,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/executions/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -49958,6 +50994,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -50052,6 +51091,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/metadataSchemas/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -50149,6 +51191,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -50292,6 +51337,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -50380,6 +51428,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -50472,6 +51523,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -50567,6 +51621,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -50664,6 +51721,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/metadataStores/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -50822,6 +51882,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -50916,6 +51977,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -51041,6 +52103,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/migratableResources/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -51129,6 +52194,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/migratableResources/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -51221,6 +52289,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/migratableResources/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -51316,6 +52387,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/migratableResources/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -51413,6 +52487,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/migratableResources/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -51571,6 +52648,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -51665,6 +52743,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelDeploymentMonitoringJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -51757,6 +52838,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelDeploymentMonitoringJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -51853,6 +52937,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -51947,6 +53032,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelDeploymentMonitoringJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -52038,6 +53126,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelDeploymentMonitoringJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -52129,6 +53220,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelDeploymentMonitoringJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -52224,6 +53318,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['modelDeploymentMonitoringJob'],
         pathParams: ['modelDeploymentMonitoringJob'],
+        pathParamPatterns: {
+          modelDeploymentMonitoringJob:
+            '^projects/[^/]+/locations/[^/]+/modelDeploymentMonitoringJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -52426,6 +53524,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelDeploymentMonitoringJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -52514,6 +53615,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelDeploymentMonitoringJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -52606,6 +53710,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelDeploymentMonitoringJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -52701,6 +53808,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelDeploymentMonitoringJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -52798,6 +53908,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelDeploymentMonitoringJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -52958,6 +54071,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelMonitors/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -53046,6 +54162,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelMonitors/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -53138,6 +54257,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelMonitors/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -53233,6 +54355,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelMonitors/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -53330,6 +54455,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/modelMonitors/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -53491,6 +54619,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -53582,6 +54711,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -53676,6 +54808,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -53770,6 +54905,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -53861,6 +54999,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -53955,6 +55096,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -54049,6 +55193,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -54145,6 +55290,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -54242,6 +55390,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -54335,6 +55486,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -54429,6 +55583,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -54524,6 +55681,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -54620,6 +55780,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['model'],
         pathParams: ['model'],
+        pathParamPatterns: {
+          model: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -54714,6 +55877,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -55004,6 +56168,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+/evaluations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -55101,6 +56268,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -55198,6 +56368,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -55341,6 +56514,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+/evaluations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -55429,6 +56605,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+/evaluations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -55521,6 +56700,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+/evaluations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -55616,6 +56798,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+/evaluations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -55713,6 +56898,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+/evaluations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -55867,6 +57055,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/models/[^/]+/evaluations/[^/]+/slices/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -55961,6 +57153,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+/evaluations/[^/]+/slices/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -56058,6 +57253,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/models/[^/]+/evaluations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -56201,6 +57400,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -56289,6 +57491,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -56380,6 +57585,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -56475,6 +57683,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -56572,6 +57783,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/models/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -56724,6 +57938,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/nasJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -56818,6 +58035,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -56911,6 +58129,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/nasJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -57002,6 +58223,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/nasJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -57098,6 +58322,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -57261,6 +58486,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/nasJobs/[^/]+/nasTrialDetails/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -57358,6 +58586,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/nasJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -57485,6 +58716,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/notebookExecutionJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -57581,6 +58815,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/notebookExecutionJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -57709,6 +58946,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -57801,6 +59039,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/notebookRuntimes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -57896,6 +59137,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/notebookRuntimes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -57989,6 +59233,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/notebookRuntimes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -58085,6 +59332,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -58181,6 +59429,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/notebookRuntimes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -58278,6 +59529,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/notebookRuntimes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -58373,6 +59627,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/notebookRuntimes/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -58576,6 +59833,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -58668,6 +59926,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/notebookRuntimeTemplates/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -58760,6 +60021,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/notebookRuntimeTemplates/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -58855,6 +60119,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/notebookRuntimeTemplates/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -58949,6 +60217,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -59044,6 +60313,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/notebookRuntimeTemplates/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -59139,6 +60412,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/notebookRuntimeTemplates/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -59330,6 +60607,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -59417,6 +60697,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -59508,6 +60791,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -59602,6 +60888,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {name: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -59698,6 +60985,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -59857,6 +61147,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -59949,6 +61240,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/persistentResources/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -60041,6 +61335,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/persistentResources/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -60138,6 +61435,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -60232,6 +61530,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/persistentResources/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -60327,6 +61628,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/persistentResources/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -60499,6 +61803,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/persistentResources/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -60587,6 +61894,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/persistentResources/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -60679,6 +61989,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/persistentResources/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -60774,6 +62087,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/persistentResources/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -60871,6 +62187,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/persistentResources/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -61028,6 +62347,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -61122,6 +62442,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -61212,6 +62533,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/pipelineJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -61306,6 +62630,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -61399,6 +62724,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/pipelineJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -61490,6 +62818,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/pipelineJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -61586,6 +62917,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -61780,6 +63112,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/pipelineJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -61868,6 +63203,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/pipelineJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -61960,6 +63298,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/pipelineJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -62055,6 +63396,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/pipelineJobs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -62152,6 +63496,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/pipelineJobs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -62317,6 +63664,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint:
+            '^projects/[^/]+/locations/[^/]+/publishers/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -62414,6 +63765,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint:
+            '^projects/[^/]+/locations/[^/]+/publishers/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -62511,6 +63866,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['model'],
         pathParams: ['model'],
+        pathParamPatterns: {
+          model:
+            '^projects/[^/]+/locations/[^/]+/publishers/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -62606,6 +63965,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/publishers/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -62701,6 +64064,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint:
+            '^projects/[^/]+/locations/[^/]+/publishers/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -62794,6 +64161,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint:
+            '^projects/[^/]+/locations/[^/]+/publishers/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -62888,6 +64259,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['endpoint'],
         pathParams: ['endpoint'],
+        pathParamPatterns: {
+          endpoint:
+            '^projects/[^/]+/locations/[^/]+/publishers/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -62985,6 +64360,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['model'],
         pathParams: ['model'],
+        pathParamPatterns: {
+          model:
+            '^projects/[^/]+/locations/[^/]+/publishers/[^/]+/models/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -63196,6 +64575,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/ragCorpora/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -63284,6 +64666,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/ragCorpora/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -63376,6 +64761,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/ragCorpora/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -63471,6 +64859,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/ragCorpora/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -63568,6 +64959,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/ragCorpora/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -63730,6 +65124,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/ragCorpora/[^/]+/ragFiles/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -63818,6 +65215,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/ragCorpora/[^/]+/ragFiles/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -63910,6 +65310,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/ragCorpora/[^/]+/ragFiles/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -64005,6 +65408,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/ragCorpora/[^/]+/ragFiles/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -64102,6 +65508,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/ragCorpora/[^/]+/ragFiles/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -64264,6 +65673,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/reasoningEngines/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -64352,6 +65764,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/reasoningEngines/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -64444,6 +65859,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/reasoningEngines/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -64539,6 +65957,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/reasoningEngines/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -64636,6 +66057,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/reasoningEngines/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -64793,6 +66217,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -64886,6 +66311,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/schedules/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -64977,6 +66405,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/schedules/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -65073,6 +66504,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -65166,6 +66598,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/schedules/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -65258,6 +66693,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/schedules/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -65348,6 +66786,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/schedules/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -65536,6 +66977,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/schedules/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -65624,6 +67068,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/schedules/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -65716,6 +67163,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/schedules/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -65811,6 +67261,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/schedules/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -65908,6 +67361,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/schedules/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -66066,6 +67522,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/solvers/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -66158,6 +67617,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/solvers/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -66253,6 +67715,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/solvers/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -66396,6 +67861,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -66488,6 +67954,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/specialistPools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -66579,6 +68048,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/specialistPools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -66675,6 +68147,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -66768,6 +68241,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/specialistPools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -66932,6 +68408,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/specialistPools/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -67020,6 +68499,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/specialistPools/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -67112,6 +68594,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/specialistPools/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -67207,6 +68692,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/specialistPools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -67304,6 +68792,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/specialistPools/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -67465,6 +68956,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -67554,6 +69046,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -67645,6 +69140,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -67741,6 +69239,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -67837,6 +69336,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -67991,6 +69491,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -68079,6 +69582,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -68171,6 +69677,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -68266,6 +69775,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -68363,6 +69875,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -68519,6 +70034,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['trialName'],
         pathParams: ['trialName'],
+        pathParamPatterns: {
+          trialName:
+            '^projects/[^/]+/locations/[^/]+/studies/[^/]+/trials/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -68615,6 +70134,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['trialName'],
         pathParams: ['trialName'],
+        pathParamPatterns: {
+          trialName:
+            '^projects/[^/]+/locations/[^/]+/studies/[^/]+/trials/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -68710,6 +70233,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/trials/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -68806,6 +70332,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/studies/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -68895,6 +70424,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/trials/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -68986,6 +70518,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/trials/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -69082,6 +70617,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/studies/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -69178,6 +70716,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/studies/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -69274,6 +70815,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/trials/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -69371,6 +70915,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/studies/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -69583,6 +71130,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/trials/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -69671,6 +71221,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/trials/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -69763,6 +71316,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/trials/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -69858,6 +71414,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/trials/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -69955,6 +71514,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/studies/[^/]+/trials/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -70116,6 +71678,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['tensorboard'],
         pathParams: ['tensorboard'],
+        pathParamPatterns: {
+          tensorboard: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -70212,6 +71777,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -70303,6 +71869,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -70394,6 +71963,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -70490,6 +72062,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -70583,6 +72156,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -70677,6 +72253,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['tensorboard'],
         pathParams: ['tensorboard'],
+        pathParamPatterns: {
+          tensorboard: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -70774,6 +72353,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['tensorboard'],
         pathParams: ['tensorboard'],
+        pathParamPatterns: {
+          tensorboard: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -70982,6 +72564,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -71079,6 +72665,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -71173,6 +72762,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -71265,6 +72857,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -71362,6 +72957,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -71456,6 +73054,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -71553,6 +73154,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['tensorboardExperiment'],
         pathParams: ['tensorboardExperiment'],
+        pathParamPatterns: {
+          tensorboardExperiment:
+            '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -71751,6 +73356,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -71839,6 +73447,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -71931,6 +73542,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -72026,6 +73640,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -72123,6 +73740,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -72287,6 +73907,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -72384,6 +74008,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -72478,6 +74106,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -72570,6 +74201,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -72667,6 +74301,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -72761,6 +74399,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -72858,6 +74499,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['tensorboardRun'],
         pathParams: ['tensorboardRun'],
+        pathParamPatterns: {
+          tensorboardRun:
+            '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -73056,6 +74701,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -73144,6 +74792,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -73236,6 +74887,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -73331,6 +74985,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -73428,6 +75085,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -73587,6 +75247,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -73681,6 +75345,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/timeSeries/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -73776,6 +75443,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['tensorboardTimeSeries'],
         pathParams: ['tensorboardTimeSeries'],
+        pathParamPatterns: {
+          tensorboardTimeSeries:
+            '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/timeSeries/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -73870,6 +75541,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/timeSeries/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -73967,6 +75641,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -74061,6 +75739,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/timeSeries/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -74158,6 +75839,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['tensorboardTimeSeries'],
         pathParams: ['tensorboardTimeSeries'],
+        pathParamPatterns: {
+          tensorboardTimeSeries:
+            '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/timeSeries/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -74255,6 +75940,10 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['timeSeries'],
         pathParams: ['timeSeries'],
+        pathParamPatterns: {
+          timeSeries:
+            '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/timeSeries/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -74467,6 +76156,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/timeSeries/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -74555,6 +76247,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/timeSeries/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -74647,6 +76342,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/timeSeries/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -74742,6 +76440,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/timeSeries/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -74839,6 +76540,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/experiments/[^/]+/runs/[^/]+/timeSeries/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -74989,6 +76693,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -75077,6 +76784,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -75169,6 +76879,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -75264,6 +76977,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -75361,6 +77077,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/tensorboards/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -75516,6 +77235,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/trainingPipelines/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -75611,6 +77333,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -75705,6 +77428,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/trainingPipelines/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -75796,6 +77522,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/trainingPipelines/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -75893,6 +77622,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -76055,6 +77785,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/trainingPipelines/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -76143,6 +77876,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/trainingPipelines/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -76235,6 +77971,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/trainingPipelines/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -76330,6 +78069,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/trainingPipelines/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -76427,6 +78169,9 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/trainingPipelines/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -76586,6 +78331,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {name: '^publishers/[^/]+/models/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -76682,6 +78428,7 @@ export namespace aiplatform_v1beta1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^publishers/[^/]+$'},
         context: this.context,
       };
       if (callback) {
