@@ -94,6 +94,27 @@ describe(__filename, () => {
     assert.deepStrictEqual(filters.getPathParams(params), expected);
   });
 
+  it('should get patterns of reserved path parameters', () => {
+    const method = {
+      path: 'v1/{+name}/items/{itemId}',
+      parameters: {
+        name: {location: 'path', pattern: '^projects/[^/]+$'},
+        itemId: {location: 'path', pattern: '^[^/]+$'},
+        filter: {location: 'query', pattern: '^.*$'},
+      },
+    } as {} as SchemaMethod;
+    assert.strictEqual(
+      filters.getReservedPathParamPatterns(method),
+      '{"name":"^projects/[^/]+$"}'
+    );
+    assert.strictEqual(
+      filters.getReservedPathParamPatterns({
+        path: 'v1/files/{fileId}',
+      } as SchemaMethod),
+      ''
+    );
+  });
+
   it('should get a ref type', () => {
     const item1 = {
       $ref: 'Food',

@@ -12,7 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {SchemaItem, SchemaMethod, SchemaParameters} from 'googleapis-common';
+import {
+  SchemaItem,
+  SchemaMethod,
+  SchemaParameter,
+  SchemaParameters,
+} from 'googleapis-common';
 
 export function getObjectType(item: SchemaItem): string {
   if (item.additionalProperties) {
@@ -105,6 +110,32 @@ export function getPathParams(params: SchemaParameters) {
     }
   });
   return pathParams;
+}
+
+/**
+ * Build an object literal mapping each path parameter that uses reserved
+ * expansion (`{+name}`) to its discovery pattern. Reserved expansion leaves
+ * `/`, `?` and `#` unencoded, so these values are checked at request time.
+ * @param method Method from the discovery document
+ * @returns Object literal source, or an empty string when nothing needs checks
+ */
+export function getReservedPathParamPatterns(method: SchemaMethod) {
+  const templates = [method.path, method.mediaUpload?.protocols?.simple?.path];
+  const params = (method.parameters || {}) as {
+    [name: string]: SchemaParameter & {pattern?: string};
+  };
+  const patterns: {[name: string]: string} = {};
+  Object.keys(params).forEach(name => {
+    const param = params[name];
+    if (
+      param.location === 'path' &&
+      param.pattern &&
+      templates.some(t => t && t.includes(`{+${name}}`))
+    ) {
+      patterns[name] = param.pattern;
+    }
+  });
+  return Object.keys(patterns).length > 0 ? JSON.stringify(patterns) : '';
 }
 
 export function getSafeParamName(param: string) {

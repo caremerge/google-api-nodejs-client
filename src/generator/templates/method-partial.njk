@@ -2,6 +2,7 @@
 {% set lb = "{" %}
 {% set rb = "}" %}
 {% set pathParams = m.parameters|getPathParams|sort %}
+{% set pathParamPatterns = m|getReservedPathParamPatterns %}
 
 /**
 {% if m.description %}
@@ -57,6 +58,7 @@
     {% if m.mediaUpload.protocols.simple.path %}mediaUrl: (rootUrl + {{ ('/' + m.mediaUpload.protocols.simple.path)|buildurl|safe }}).replace(/([^:]\/)\/+/g, '$1'),{% endif %}
     requiredParams: [{% if m.parameterOrder.length %}'{{ m.parameterOrder|join("', '")|safe }}'{% endif %}],
     pathParams: [{% if pathParams.length %}'{{ pathParams|join("', '")|safe }}'{% endif %}],
+    {% if pathParamPatterns %}pathParamPatterns: {{ pathParamPatterns|safe }},{% endif %}
     context: this.context,
   };
   if (callback) {
