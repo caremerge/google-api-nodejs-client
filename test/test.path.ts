@@ -12,7 +12,7 @@
 // limitations under the License.
 
 import * as assert from 'assert';
-import {describe, it, before, beforeEach, after} from 'mocha';
+import {describe, it, before, beforeEach, after, afterEach} from 'mocha';
 import {GaxiosResponse} from 'gaxios';
 import {APIEndpoint} from 'googleapis-common';
 import * as nock from 'nock';
@@ -231,7 +231,147 @@ describe('Path params', () => {
     );
   });
 
+  it('should not allow dot segments in simple path params', async () => {
+    const google = new GoogleApis();
+    await assert.rejects(
+      google.drive('v3').files.get({fileId: '..'}),
+      /must not contain "." or ".." segments/
+    );
+  });
+
   after(() => {
     nock.cleanAll();
+  });
+});
+
+describe('Reserved path params', () => {
+  const bigqueryUrl = 'https://bigquery.googleapis.com';
+  const spannerUrl = 'https://spanner.googleapis.com';
+  let google: GoogleApis;
+
+  beforeEach(() => {
+    nock.cleanAll();
+    nock.disableNetConnect();
+    google = new GoogleApis();
+  });
+
+  afterEach(() => {
+    nock.cleanAll();
+  });
+
+  it('should put ids that match their pattern in the path', async () => {
+    const p = '/bigquery/v2/projects/my-project/datasets/analytics';
+    const scope = nock(bigqueryUrl).delete(p).reply(204);
+    await google
+      .bigquery('v2')
+      .datasets.delete({projectId: 'my-project', datasetId: 'analytics'});
+    scope.done();
+  });
+
+  it('should reject ids that do not match their pattern', async () => {
+    await assert.rejects(
+      google.bigquery('v2').datasets.delete({
+        projectId: 'my-project',
+        datasetId: 'other/tables/secret',
+      }),
+      /Path parameter "datasetId" does not match the pattern/
+    );
+  });
+
+  for (const params of [
+    {projectId: 'my-project', datasetId: '../../other-project/datasets/x'},
+    {projectId: '../../other-project', datasetId: 'analytics'},
+    {projectId: 'my-project', datasetId: '%2e%2E'},
+  ]) {
+    it(`should reject dot segments in ${JSON.stringify(params)}`, async () => {
+      await assert.rejects(
+        google.bigquery('v2').datasets.delete(params),
+        /must not contain "." or ".." segments/
+      );
+    });
+  }
+
+  it('should reject dot segments in multi-segment names', async () => {
+    await assert.rejects(
+      google.spanner('v1').projects.instanceConfigs.delete({
+        name: 'projects/my-project/instanceConfigs/../../other/instanceConfigs/x',
+      }),
+      /Path parameter "name" must not contain/
+    );
+  });
+
+  it('should check aliased path params', async () => {
+    await assert.rejects(
+      google.spanner('v1').projects.instances.getIamPolicy({
+        resource_: 'projects/my-project/instances/../../other/instances/x',
+      } as {resource?: string}),
+      /Path parameter "resource" must not contain/
+    );
+  });
+
+  it('should check path params set in global options', async () => {
+    google.options({params: {projectId: '../../other-project'}});
+    await assert.rejects(
+      google.bigquery('v2').datasets.delete({datasetId: 'analytics'}),
+      /Path parameter "projectId" must not contain/
+    );
+  });
+
+  it('should return path param errors to callbacks', done => {
+    google
+      .bigquery('v2')
+      .datasets.delete(
+        {projectId: 'my-project', datasetId: '../x'},
+        (err: Error | null) => {
+          assert.match(err!.message, /must not contain/);
+          done();
+        }
+      );
+  });
+
+  it('should keep ? and # inside the path', async () => {
+    const bq = google.bigquery('v2');
+    const dataset = '/bigquery/v2/projects/my-project/datasets';
+    nock(bigqueryUrl)
+      .delete(`${dataset}/name%3FdeleteContents=true`)
+      .reply(204)
+      .delete(`${dataset}/name%23dropped`)
+      .reply(204);
+    const res1 = await bq.datasets.delete({
+      projectId: 'my-project',
+      datasetId: 'name?deleteContents=true',
+    });
+    assert.strictEqual(Utils.getQs(res1), null);
+    const res2 = await bq.datasets.delete({
+      projectId: 'my-project',
+      datasetId: 'name#dropped',
+    });
+    assert.strictEqual(new URL(res2.config.url!).hash, '');
+
+    nock('https://composer.googleapis.com')
+      .post(
+        '/v1beta1/projects/p/locations/l/environments/env%3Fforce=true:checkUpgrade'
+      )
+      .reply(200, {});
+    const res3 = await google
+      .composer('v1beta1')
+      .projects.locations.environments.checkUpgrade({
+        environment: 'projects/p/locations/l/environments/env?force=true',
+      });
+    assert.strictEqual(Utils.getQs(res3), null);
+  });
+
+  it('should leave the caller params unchanged', async () => {
+    const params = {
+      name: 'projects/my-project/instanceConfigs/config?force=true',
+    };
+    nock(spannerUrl)
+      .delete('/v1/projects/my-project/instanceConfigs/config%3Fforce=true')
+      .reply(200, {});
+    await google.spanner('v1').projects.instanceConfigs.delete(params);
+    assert.strictEqual(
+      params.name,
+      'projects/my-project/instanceConfigs/config?force=true'
+    );
   });
 });

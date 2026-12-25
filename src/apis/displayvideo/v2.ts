@@ -25,15 +25,128 @@ import {
   BaseExternalAccountClient,
   GaxiosPromise,
   GoogleConfigurable,
-  createAPIRequest,
+  createAPIRequest as createUncheckedAPIRequest,
   MethodOptions,
   StreamMethodOptions,
   GlobalOptions,
   GoogleAuth,
   BodyResponseCallback,
   APIRequestContext,
+  APIRequestParams,
 } from 'googleapis-common';
 import {Readable} from 'stream';
+
+interface PathCheckedAPIRequestParams extends APIRequestParams {
+  pathParamPatterns?: {[name: string]: string};
+}
+
+/**
+ * Check the values bound to URL template path variables. A `.` or `..`
+ * segment would be resolved out of the path, so it is rejected. Reserved
+ * expansion (`{+name}`) leaves `/`, `?` and `#` unencoded, so those values
+ * must also match their discovery pattern, and `?` and `#` are percent-encoded
+ * so they stay part of the path.
+ */
+function checkPathParams(
+  parameters: PathCheckedAPIRequestParams
+): APIRequestParams {
+  const patterns = parameters.pathParamPatterns || {};
+  const options = parameters.options || {};
+  const context = parameters.context;
+  // Same precedence createAPIRequest uses when merging params.
+  const values: {[name: string]: unknown} = {};
+  [
+    context?.google?._options?.params,
+    context?._options?.params,
+    options.params,
+    parameters.params,
+  ].forEach(source => {
+    Object.keys(source || {}).forEach(key => {
+      if (source[key] !== undefined) {
+        values[key] = source[key];
+      }
+    });
+  });
+
+  let params = parameters.params;
+  const expression = /\{([^}]*)\}/g;
+  for (const template of [options.url, parameters.mediaUrl]) {
+    let match: RegExpExecArray | null;
+    while ((match = expression.exec(String(template || ''))) !== null) {
+      const operator = /^[+#./;?&]/.test(match[1]) ? match[1][0] : '';
+      if (operator === '?' || operator === '&') {
+        continue;
+      }
+      const reserved = operator === '+' || operator === '#';
+      const names = match[1]
+        .slice(operator.length)
+        .split(',')
+        .map(n => n.replace(/(\*|:\d+)$/, ''));
+      for (const name of names) {
+        // createAPIRequest maps `name_` to `name`, e.g. `resource_`.
+        const key = values[`${name}_`] !== undefined ? `${name}_` : name;
+        const value = values[key];
+        if (value === undefined) {
+          continue;
+        }
+        if (value !== null && typeof value === 'object') {
+          throw new Error(`Path parameter "${name}" must be a string.`);
+        }
+        const text = value === null ? '' : String(value);
+        const segments = reserved ? text.split('/') : [text];
+        if (segments.some(s => /^(\.|%2e){1,2}$/i.test(s))) {
+          throw new Error(
+            `Path parameter "${name}" must not contain "." or ".." segments.`
+          );
+        }
+        if (!reserved) {
+          continue;
+        }
+        const pattern = patterns[name];
+        if (pattern && !new RegExp(pattern).test(text)) {
+          throw new Error(
+            `Path parameter "${name}" does not match the pattern "${pattern}".`
+          );
+        }
+        const encoded = text.replace(/\?/g, '%3F').replace(/#/g, '%23');
+        if (encoded !== text) {
+          params = Object.assign({}, params, {[key]: encoded});
+        }
+      }
+    }
+  }
+  return params === parameters.params
+    ? parameters
+    : Object.assign({}, parameters, {params});
+}
+
+function createAPIRequest<T>(
+  parameters: PathCheckedAPIRequestParams
+): GaxiosPromise<T>;
+function createAPIRequest<T>(
+  parameters: PathCheckedAPIRequestParams,
+  callback: BodyResponseCallback<T>
+): void;
+function createAPIRequest<T>(
+  parameters: PathCheckedAPIRequestParams,
+  callback?: BodyResponseCallback<T>
+): void | GaxiosPromise<T> {
+  let checked: APIRequestParams;
+  try {
+    checked = checkPathParams(parameters);
+  } catch (e) {
+    const rejected = Promise.reject(e);
+    if (callback) {
+      rejected.catch(callback);
+      return;
+    }
+    return rejected;
+  }
+  if (callback) {
+    return createUncheckedAPIRequest<T>(checked, callback);
+  }
+  return createUncheckedAPIRequest<T>(checked);
+}
 
 export namespace displayvideo_v2 {
   export interface Options extends GlobalOptions {
@@ -6234,6 +6347,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -6405,6 +6519,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -6499,6 +6614,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -6587,6 +6703,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -6769,6 +6886,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -6858,6 +6976,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -7063,6 +7182,7 @@ export namespace displayvideo_v2 {
         ).replace(/([^:]\/)\/+/g, '$1'),
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -7188,6 +7308,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -7275,6 +7396,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'campaignId'],
         pathParams: ['advertiserId', 'campaignId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', campaignId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -7362,6 +7484,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'campaignId'],
         pathParams: ['advertiserId', 'campaignId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', campaignId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -7453,6 +7576,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -7548,6 +7672,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'campaignId'],
         pathParams: ['advertiserId', 'campaignId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', campaignId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -7637,6 +7762,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'campaignId'],
         pathParams: ['advertiserId', 'campaignId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', campaignId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -7864,6 +7990,12 @@ export namespace displayvideo_v2 {
           'campaignId',
           'targetingType',
         ],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          assignedTargetingOptionId: '^[^/]+$',
+          campaignId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7959,6 +8091,11 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'campaignId', 'targetingType'],
         pathParams: ['advertiserId', 'campaignId', 'targetingType'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          campaignId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -8108,6 +8245,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -8194,6 +8332,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'channelId'],
         pathParams: ['advertiserId', 'channelId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', channelId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -8286,6 +8425,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -8372,6 +8512,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'channelId'],
         pathParams: ['advertiserId', 'channelId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -8556,6 +8697,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'channelId'],
         pathParams: ['advertiserId', 'channelId'],
+        pathParamPatterns: {channelId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -8643,6 +8785,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'channelId'],
         pathParams: ['advertiserId', 'channelId'],
+        pathParamPatterns: {channelId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -8730,6 +8873,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'channelId', 'urlOrAppId'],
         pathParams: ['advertiserId', 'channelId', 'urlOrAppId'],
+        pathParamPatterns: {channelId: '^[^/]+$', urlOrAppId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -8820,6 +8964,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'channelId'],
         pathParams: ['advertiserId', 'channelId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', channelId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -8912,6 +9057,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'channelId'],
         pathParams: ['advertiserId', 'channelId'],
+        pathParamPatterns: {channelId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -9108,6 +9254,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -9195,6 +9342,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'creativeId'],
         pathParams: ['advertiserId', 'creativeId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', creativeId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -9282,6 +9430,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'creativeId'],
         pathParams: ['advertiserId', 'creativeId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', creativeId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -9373,6 +9522,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -9460,6 +9610,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'creativeId'],
         pathParams: ['advertiserId', 'creativeId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', creativeId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -9634,6 +9785,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -9721,6 +9873,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'insertionOrderId'],
         pathParams: ['advertiserId', 'insertionOrderId'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          insertionOrderId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -9808,6 +9964,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'insertionOrderId'],
         pathParams: ['advertiserId', 'insertionOrderId'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          insertionOrderId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -9901,6 +10061,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -9996,6 +10157,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'insertionOrderId'],
         pathParams: ['advertiserId', 'insertionOrderId'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          insertionOrderId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10085,6 +10250,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'insertionOrderId'],
         pathParams: ['advertiserId', 'insertionOrderId'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          insertionOrderId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10304,6 +10473,11 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'insertionOrderId', 'targetingType'],
         pathParams: ['advertiserId', 'insertionOrderId', 'targetingType'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          insertionOrderId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10402,6 +10576,12 @@ export namespace displayvideo_v2 {
           'insertionOrderId',
           'targetingType',
         ],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          assignedTargetingOptionId: '^[^/]+$',
+          insertionOrderId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10505,6 +10685,12 @@ export namespace displayvideo_v2 {
           'insertionOrderId',
           'targetingType',
         ],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          assignedTargetingOptionId: '^[^/]+$',
+          insertionOrderId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10600,6 +10786,11 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'insertionOrderId', 'targetingType'],
         pathParams: ['advertiserId', 'insertionOrderId', 'targetingType'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          insertionOrderId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10791,6 +10982,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -10886,6 +11078,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -11029,6 +11222,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -11126,6 +11320,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -11221,6 +11416,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -11307,6 +11503,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -11394,6 +11591,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'lineItemId'],
         pathParams: ['advertiserId', 'lineItemId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', lineItemId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -11488,6 +11686,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'lineItemId'],
         pathParams: ['advertiserId', 'lineItemId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', lineItemId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -11575,6 +11774,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -11662,6 +11862,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'lineItemId'],
         pathParams: ['advertiserId', 'lineItemId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', lineItemId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -11753,6 +11954,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -11840,6 +12042,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'lineItemId'],
         pathParams: ['advertiserId', 'lineItemId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', lineItemId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -12111,6 +12314,11 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'lineItemId', 'targetingType'],
         pathParams: ['advertiserId', 'lineItemId', 'targetingType'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          lineItemId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12209,6 +12417,12 @@ export namespace displayvideo_v2 {
           'lineItemId',
           'targetingType',
         ],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          assignedTargetingOptionId: '^[^/]+$',
+          lineItemId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12312,6 +12526,12 @@ export namespace displayvideo_v2 {
           'lineItemId',
           'targetingType',
         ],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          assignedTargetingOptionId: '^[^/]+$',
+          lineItemId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12407,6 +12627,11 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'lineItemId', 'targetingType'],
         pathParams: ['advertiserId', 'lineItemId', 'targetingType'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          lineItemId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12595,6 +12820,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -12682,6 +12908,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'locationListId'],
         pathParams: ['advertiserId', 'locationListId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', locationListId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -12775,6 +13002,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -12862,6 +13090,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'locationListId'],
         pathParams: ['advertiserId', 'locationListId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -13031,6 +13260,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'locationListId'],
         pathParams: ['advertiserId', 'locationListId'],
+        pathParamPatterns: {locationListId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -13213,6 +13443,7 @@ export namespace displayvideo_v2 {
           'assignedLocationId',
         ],
         pathParams: ['advertiserId', 'assignedLocationId', 'locationListId'],
+        pathParamPatterns: {assignedLocationId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -13479,6 +13710,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'triggerId'],
         pathParams: ['advertiserId', 'triggerId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', triggerId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -13565,6 +13797,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -13652,6 +13885,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'triggerId'],
         pathParams: ['advertiserId', 'triggerId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', triggerId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -13739,6 +13973,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'triggerId'],
         pathParams: ['advertiserId', 'triggerId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', triggerId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -13832,6 +14067,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -13919,6 +14155,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'triggerId'],
         pathParams: ['advertiserId', 'triggerId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', triggerId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -14119,6 +14356,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -14206,6 +14444,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'negativeKeywordListId'],
         pathParams: ['advertiserId', 'negativeKeywordListId'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          negativeKeywordListId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14296,6 +14538,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'negativeKeywordListId'],
         pathParams: ['advertiserId', 'negativeKeywordListId'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          negativeKeywordListId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14389,6 +14635,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -14481,6 +14728,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'negativeKeywordListId'],
         pathParams: ['advertiserId', 'negativeKeywordListId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -14653,6 +14901,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'negativeKeywordListId'],
         pathParams: ['advertiserId', 'negativeKeywordListId'],
+        pathParamPatterns: {negativeKeywordListId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -14743,6 +14992,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'negativeKeywordListId'],
         pathParams: ['advertiserId', 'negativeKeywordListId'],
+        pathParamPatterns: {negativeKeywordListId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -14835,6 +15085,10 @@ export namespace displayvideo_v2 {
           'keywordValue',
         ],
         pathParams: ['advertiserId', 'keywordValue', 'negativeKeywordListId'],
+        pathParamPatterns: {
+          keywordValue: '^[^/]+$',
+          negativeKeywordListId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14930,6 +15184,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'negativeKeywordListId'],
         pathParams: ['advertiserId', 'negativeKeywordListId'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          negativeKeywordListId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -15027,6 +15285,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'negativeKeywordListId'],
         pathParams: ['advertiserId', 'negativeKeywordListId'],
+        pathParamPatterns: {negativeKeywordListId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -15234,6 +15493,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'targetingType'],
         pathParams: ['advertiserId', 'targetingType'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', targetingType: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -15330,6 +15590,11 @@ export namespace displayvideo_v2 {
           'assignedTargetingOptionId',
           'targetingType',
         ],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          assignedTargetingOptionId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -15431,6 +15696,11 @@ export namespace displayvideo_v2 {
           'assignedTargetingOptionId',
           'targetingType',
         ],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          assignedTargetingOptionId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -15526,6 +15796,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'targetingType'],
         pathParams: ['advertiserId', 'targetingType'],
+        pathParamPatterns: {advertiserId: '^[^/]+$', targetingType: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -15696,6 +15967,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'youtubeAdGroupAdId'],
         pathParams: ['advertiserId', 'youtubeAdGroupAdId'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          youtubeAdGroupAdId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -15789,6 +16064,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -15931,6 +16207,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -16020,6 +16297,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'youtubeAdGroupId'],
         pathParams: ['advertiserId', 'youtubeAdGroupId'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          youtubeAdGroupId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -16113,6 +16394,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId'],
         pathParams: ['advertiserId'],
+        pathParamPatterns: {advertiserId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -16297,6 +16579,12 @@ export namespace displayvideo_v2 {
           'targetingType',
           'youtubeAdGroupId',
         ],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          assignedTargetingOptionId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+          youtubeAdGroupId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -16392,6 +16680,11 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['advertiserId', 'youtubeAdGroupId', 'targetingType'],
         pathParams: ['advertiserId', 'targetingType', 'youtubeAdGroupId'],
+        pathParamPatterns: {
+          advertiserId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+          youtubeAdGroupId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -16538,6 +16831,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['combinedAudienceId'],
         pathParams: ['combinedAudienceId'],
+        pathParamPatterns: {combinedAudienceId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -16870,6 +17164,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['customBiddingAlgorithmId'],
         pathParams: ['customBiddingAlgorithmId'],
+        pathParamPatterns: {customBiddingAlgorithmId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -17058,6 +17353,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['customBiddingAlgorithmId'],
         pathParams: ['customBiddingAlgorithmId'],
+        pathParamPatterns: {customBiddingAlgorithmId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -17152,6 +17448,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['customBiddingAlgorithmId'],
         pathParams: ['customBiddingAlgorithmId'],
+        pathParamPatterns: {customBiddingAlgorithmId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -17330,6 +17627,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['customBiddingAlgorithmId'],
         pathParams: ['customBiddingAlgorithmId'],
+        pathParamPatterns: {customBiddingAlgorithmId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -17420,6 +17718,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['customBiddingAlgorithmId', 'customBiddingScriptId'],
         pathParams: ['customBiddingAlgorithmId', 'customBiddingScriptId'],
+        pathParamPatterns: {
+          customBiddingAlgorithmId: '^[^/]+$',
+          customBiddingScriptId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -17514,6 +17816,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['customBiddingAlgorithmId'],
         pathParams: ['customBiddingAlgorithmId'],
+        pathParamPatterns: {customBiddingAlgorithmId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -17676,6 +17979,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['customListId'],
         pathParams: ['customListId'],
+        pathParamPatterns: {customListId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -17993,6 +18297,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['firstAndThirdPartyAudienceId'],
         pathParams: ['firstAndThirdPartyAudienceId'],
+        pathParamPatterns: {firstAndThirdPartyAudienceId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -18089,6 +18394,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['firstAndThirdPartyAudienceId'],
         pathParams: ['firstAndThirdPartyAudienceId'],
+        pathParamPatterns: {firstAndThirdPartyAudienceId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -18279,6 +18585,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['firstAndThirdPartyAudienceId'],
         pathParams: ['firstAndThirdPartyAudienceId'],
+        pathParamPatterns: {firstAndThirdPartyAudienceId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -18462,6 +18769,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['floodlightGroupId'],
         pathParams: ['floodlightGroupId'],
+        pathParamPatterns: {floodlightGroupId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -18679,6 +18987,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['floodlightGroupId', 'floodlightActivityId'],
         pathParams: ['floodlightActivityId', 'floodlightGroupId'],
+        pathParamPatterns: {
+          floodlightActivityId: '^[^/]+$',
+          floodlightGroupId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -18774,6 +19086,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['floodlightGroupId'],
         pathParams: ['floodlightGroupId'],
+        pathParamPatterns: {floodlightGroupId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -18909,6 +19222,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['googleAudienceId'],
         pathParams: ['googleAudienceId'],
+        pathParamPatterns: {googleAudienceId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -19235,6 +19549,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['guaranteedOrderId'],
         pathParams: ['guaranteedOrderId'],
+        pathParamPatterns: {guaranteedOrderId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -19323,6 +19638,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['guaranteedOrderId'],
         pathParams: ['guaranteedOrderId'],
+        pathParamPatterns: {guaranteedOrderId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -19505,6 +19821,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['guaranteedOrderId'],
         pathParams: ['guaranteedOrderId'],
+        pathParamPatterns: {guaranteedOrderId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -19790,6 +20107,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['inventorySourceGroupId'],
         pathParams: ['inventorySourceGroupId'],
+        pathParamPatterns: {inventorySourceGroupId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -19881,6 +20199,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['inventorySourceGroupId'],
         pathParams: ['inventorySourceGroupId'],
+        pathParamPatterns: {inventorySourceGroupId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -20268,6 +20587,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['inventorySourceGroupId'],
         pathParams: ['inventorySourceGroupId'],
+        pathParamPatterns: {inventorySourceGroupId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -20365,6 +20685,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['inventorySourceGroupId'],
         pathParams: ['inventorySourceGroupId'],
+        pathParamPatterns: {inventorySourceGroupId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -20453,6 +20774,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['inventorySourceGroupId', 'assignedInventorySourceId'],
         pathParams: ['assignedInventorySourceId', 'inventorySourceGroupId'],
+        pathParamPatterns: {
+          assignedInventorySourceId: '^[^/]+$',
+          inventorySourceGroupId: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -20548,6 +20873,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['inventorySourceGroupId'],
         pathParams: ['inventorySourceGroupId'],
+        pathParamPatterns: {inventorySourceGroupId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -20822,6 +21148,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['inventorySourceId'],
         pathParams: ['inventorySourceId'],
+        pathParamPatterns: {inventorySourceId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -20908,6 +21235,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['inventorySourceId'],
         pathParams: ['inventorySourceId'],
+        pathParamPatterns: {inventorySourceId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -21090,6 +21418,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['inventorySourceId'],
         pathParams: ['inventorySourceId'],
+        pathParamPatterns: {inventorySourceId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -21281,6 +21610,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['resourceName'],
         pathParams: ['resourceName'],
+        pathParamPatterns: {resourceName: '^.*$'},
         context: this.context,
       };
       if (callback) {
@@ -21376,6 +21706,7 @@ export namespace displayvideo_v2 {
         ),
         requiredParams: ['resourceName'],
         pathParams: ['resourceName'],
+        pathParamPatterns: {resourceName: '^.*$'},
         context: this.context,
       };
       if (callback) {
@@ -21513,6 +21844,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId'],
         pathParams: ['partnerId'],
+        pathParamPatterns: {partnerId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -21601,6 +21933,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId'],
         pathParams: ['partnerId'],
+        pathParamPatterns: {partnerId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -21822,6 +22155,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId'],
         pathParams: ['partnerId'],
+        pathParamPatterns: {partnerId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -21908,6 +22242,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId', 'channelId'],
         pathParams: ['channelId', 'partnerId'],
+        pathParamPatterns: {channelId: '^[^/]+$', partnerId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -22000,6 +22335,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId'],
         pathParams: ['partnerId'],
+        pathParamPatterns: {partnerId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -22086,6 +22422,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId', 'channelId'],
         pathParams: ['channelId', 'partnerId'],
+        pathParamPatterns: {partnerId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -22270,6 +22607,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId', 'channelId'],
         pathParams: ['channelId', 'partnerId'],
+        pathParamPatterns: {channelId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -22356,6 +22694,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId', 'channelId'],
         pathParams: ['channelId', 'partnerId'],
+        pathParamPatterns: {channelId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -22443,6 +22782,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId', 'channelId', 'urlOrAppId'],
         pathParams: ['channelId', 'partnerId', 'urlOrAppId'],
+        pathParamPatterns: {channelId: '^[^/]+$', urlOrAppId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -22532,6 +22872,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId', 'channelId'],
         pathParams: ['channelId', 'partnerId'],
+        pathParamPatterns: {channelId: '^[^/]+$', partnerId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -22624,6 +22965,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId', 'channelId'],
         pathParams: ['channelId', 'partnerId'],
+        pathParamPatterns: {channelId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -22841,6 +23183,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId', 'targetingType'],
         pathParams: ['partnerId', 'targetingType'],
+        pathParamPatterns: {partnerId: '^[^/]+$', targetingType: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -22933,6 +23276,11 @@ export namespace displayvideo_v2 {
           'assignedTargetingOptionId',
         ],
         pathParams: ['assignedTargetingOptionId', 'partnerId', 'targetingType'],
+        pathParamPatterns: {
+          assignedTargetingOptionId: '^[^/]+$',
+          partnerId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -23030,6 +23378,11 @@ export namespace displayvideo_v2 {
           'assignedTargetingOptionId',
         ],
         pathParams: ['assignedTargetingOptionId', 'partnerId', 'targetingType'],
+        pathParamPatterns: {
+          assignedTargetingOptionId: '^[^/]+$',
+          partnerId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -23125,6 +23478,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['partnerId', 'targetingType'],
         pathParams: ['partnerId', 'targetingType'],
+        pathParamPatterns: {partnerId: '^[^/]+$', targetingType: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -23396,6 +23750,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {name: '^sdfdownloadtasks/operations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -23509,6 +23864,10 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['targetingType', 'targetingOptionId'],
         pathParams: ['targetingOptionId', 'targetingType'],
+        pathParamPatterns: {
+          targetingOptionId: '^[^/]+$',
+          targetingType: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -23602,6 +23961,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['targetingType'],
         pathParams: ['targetingType'],
+        pathParamPatterns: {targetingType: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -23698,6 +24058,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['targetingType'],
         pathParams: ['targetingType'],
+        pathParamPatterns: {targetingType: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -23855,6 +24216,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['userId'],
         pathParams: ['userId'],
+        pathParamPatterns: {userId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -24026,6 +24388,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['userId'],
         pathParams: ['userId'],
+        pathParamPatterns: {userId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -24112,6 +24475,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['userId'],
         pathParams: ['userId'],
+        pathParamPatterns: {userId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -24284,6 +24648,7 @@ export namespace displayvideo_v2 {
         params,
         requiredParams: ['userId'],
         pathParams: ['userId'],
+        pathParamPatterns: {userId: '^[^/]+$'},
         context: this.context,
       };
       if (callback) {

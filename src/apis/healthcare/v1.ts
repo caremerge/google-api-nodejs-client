@@ -25,15 +25,128 @@ import {
   BaseExternalAccountClient,
   GaxiosPromise,
   GoogleConfigurable,
-  createAPIRequest,
+  createAPIRequest as createUncheckedAPIRequest,
   MethodOptions,
   StreamMethodOptions,
   GlobalOptions,
   GoogleAuth,
   BodyResponseCallback,
   APIRequestContext,
+  APIRequestParams,
 } from 'googleapis-common';
 import {Readable} from 'stream';
+
+interface PathCheckedAPIRequestParams extends APIRequestParams {
+  pathParamPatterns?: {[name: string]: string};
+}
+
+/**
+ * Check the values bound to URL template path variables. A `.` or `..`
+ * segment would be resolved out of the path, so it is rejected. Reserved
+ * expansion (`{+name}`) leaves `/`, `?` and `#` unencoded, so those values
+ * must also match their discovery pattern, and `?` and `#` are percent-encoded
+ * so they stay part of the path.
+ */
+function checkPathParams(
+  parameters: PathCheckedAPIRequestParams
+): APIRequestParams {
+  const patterns = parameters.pathParamPatterns || {};
+  const options = parameters.options || {};
+  const context = parameters.context;
+  // Same precedence createAPIRequest uses when merging params.
+  const values: {[name: string]: unknown} = {};
+  [
+    context?.google?._options?.params,
+    context?._options?.params,
+    options.params,
+    parameters.params,
+  ].forEach(source => {
+    Object.keys(source || {}).forEach(key => {
+      if (source[key] !== undefined) {
+        values[key] = source[key];
+      }
+    });
+  });
+
+  let params = parameters.params;
+  const expression = /\{([^}]*)\}/g;
+  for (const template of [options.url, parameters.mediaUrl]) {
+    let match: RegExpExecArray | null;
+    while ((match = expression.exec(String(template || ''))) !== null) {
+      const operator = /^[+#./;?&]/.test(match[1]) ? match[1][0] : '';
+      if (operator === '?' || operator === '&') {
+        continue;
+      }
+      const reserved = operator === '+' || operator === '#';
+      const names = match[1]
+        .slice(operator.length)
+        .split(',')
+        .map(n => n.replace(/(\*|:\d+)$/, ''));
+      for (const name of names) {
+        // createAPIRequest maps `name_` to `name`, e.g. `resource_`.
+        const key = values[`${name}_`] !== undefined ? `${name}_` : name;
+        const value = values[key];
+        if (value === undefined) {
+          continue;
+        }
+        if (value !== null && typeof value === 'object') {
+          throw new Error(`Path parameter "${name}" must be a string.`);
+        }
+        const text = value === null ? '' : String(value);
+        const segments = reserved ? text.split('/') : [text];
+        if (segments.some(s => /^(\.|%2e){1,2}$/i.test(s))) {
+          throw new Error(
+            `Path parameter "${name}" must not contain "." or ".." segments.`
+          );
+        }
+        if (!reserved) {
+          continue;
+        }
+        const pattern = patterns[name];
+        if (pattern && !new RegExp(pattern).test(text)) {
+          throw new Error(
+            `Path parameter "${name}" does not match the pattern "${pattern}".`
+          );
+        }
+        const encoded = text.replace(/\?/g, '%3F').replace(/#/g, '%23');
+        if (encoded !== text) {
+          params = Object.assign({}, params, {[key]: encoded});
+        }
+      }
+    }
+  }
+  return params === parameters.params
+    ? parameters
+    : Object.assign({}, parameters, {params});
+}
+
+function createAPIRequest<T>(
+  parameters: PathCheckedAPIRequestParams
+): GaxiosPromise<T>;
+function createAPIRequest<T>(
+  parameters: PathCheckedAPIRequestParams,
+  callback: BodyResponseCallback<T>
+): void;
+function createAPIRequest<T>(
+  parameters: PathCheckedAPIRequestParams,
+  callback?: BodyResponseCallback<T>
+): void | GaxiosPromise<T> {
+  let checked: APIRequestParams;
+  try {
+    checked = checkPathParams(parameters);
+  } catch (e) {
+    const rejected = Promise.reject(e);
+    if (callback) {
+      rejected.catch(callback);
+      return;
+    }
+    return rejected;
+  }
+  if (callback) {
+    return createUncheckedAPIRequest<T>(checked, callback);
+  }
+  return createUncheckedAPIRequest<T>(checked);
+}
 
 export namespace healthcare_v1 {
   export interface Options extends GlobalOptions {
@@ -2438,6 +2551,7 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {name: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -2530,6 +2644,7 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {name: '^projects/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -2675,6 +2790,7 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -2762,6 +2878,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['sourceDataset'],
         pathParams: ['sourceDataset'],
+        pathParamPatterns: {
+          sourceDataset: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -2846,6 +2965,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -2930,6 +3052,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -3017,6 +3142,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -3109,6 +3237,7 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -3193,6 +3322,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -3280,6 +3412,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -3375,6 +3510,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -3606,6 +3744,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['consentStore'],
         pathParams: ['consentStore'],
+        pathParamPatterns: {
+          consentStore:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -3694,6 +3836,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -3779,6 +3924,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -3874,6 +4022,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['consentStore'],
         pathParams: ['consentStore'],
+        pathParamPatterns: {
+          consentStore:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -3961,6 +4113,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4049,6 +4204,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4144,6 +4303,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4229,6 +4391,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4317,6 +4482,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['consentStore'],
         pathParams: ['consentStore'],
+        pathParamPatterns: {
+          consentStore:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4405,6 +4574,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4500,6 +4673,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4735,6 +4912,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4820,6 +5001,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/attributeDefinitions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4908,6 +5092,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/attributeDefinitions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5003,6 +5190,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5093,6 +5284,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/attributeDefinitions/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5254,6 +5448,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5339,6 +5537,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/consentArtifacts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5424,6 +5625,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/consentArtifacts/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5519,6 +5723,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5662,6 +5870,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/consents/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5750,6 +5961,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5835,6 +6050,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/consents/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5923,6 +6141,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/consents/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6008,6 +6229,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/consents/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6101,6 +6325,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6196,6 +6424,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/consents/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6283,6 +6514,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/consents/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6368,6 +6602,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/consents/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6453,6 +6690,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/consents/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6679,6 +6919,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/userDataMappings/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6769,6 +7012,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6854,6 +7101,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/userDataMappings/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6939,6 +7189,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/userDataMappings/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7034,6 +7287,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7121,6 +7378,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/consentStores/[^/]+/userDataMappings/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7290,6 +7550,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataMapperWorkspaces/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7378,6 +7642,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataMapperWorkspaces/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7473,6 +7741,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dataMapperWorkspaces/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7614,6 +7886,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7702,6 +7977,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['sourceStore'],
         pathParams: ['sourceStore'],
+        pathParamPatterns: {
+          sourceStore:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7787,6 +8066,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7872,6 +8154,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7957,6 +8242,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -8050,6 +8338,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -8138,6 +8429,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -8223,6 +8518,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -8316,6 +8614,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -8401,6 +8702,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -8489,6 +8793,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^instances$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -8577,6 +8886,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^series$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -8665,6 +8979,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -8753,6 +9072,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -8841,6 +9164,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -8936,6 +9264,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -9241,6 +9573,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['study'],
         pathParams: ['study'],
+        pathParamPatterns: {
+          study:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+/dicomWeb/studies/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -9346,6 +9682,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['series'],
         pathParams: ['series'],
+        pathParamPatterns: {
+          series:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+/dicomWeb/studies/[^/]+/series/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -9454,6 +9794,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -9542,6 +9887,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+/metadata$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -9630,6 +9980,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -9718,6 +10073,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+/instances$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -9806,6 +10166,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+/series$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -9894,6 +10259,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10066,6 +10436,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+/series/[^/]+$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10154,6 +10529,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+/series/[^/]+/metadata$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10242,6 +10622,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+/series/[^/]+$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10330,6 +10715,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+/series/[^/]+/instances$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10475,6 +10865,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+/series/[^/]+/instances/[^/]+$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10563,6 +10958,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+/series/[^/]+/instances/[^/]+$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10651,6 +11051,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+/series/[^/]+/instances/[^/]+/metadata$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10739,6 +11144,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath: '^studies/[^/]+/series/[^/]+/instances/[^/]+/rendered$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10879,6 +11289,12 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath:
+            '^studies/[^/]+/series/[^/]+/instances/[^/]+/frames/[^/]+$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -10967,6 +11383,12 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'dicomWebPath'],
         pathParams: ['dicomWebPath', 'parent'],
+        pathParamPatterns: {
+          dicomWebPath:
+            '^studies/[^/]+/series/[^/]+/instances/[^/]+/frames/[^/]+/rendered$',
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/dicomStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -11089,6 +11511,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -11177,6 +11602,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['sourceStore'],
         pathParams: ['sourceStore'],
+        pathParamPatterns: {
+          sourceStore:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -11262,6 +11691,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -11347,6 +11779,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -11432,6 +11867,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -11522,6 +11960,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -11610,6 +12051,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -11695,6 +12140,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -11788,6 +12236,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -11873,6 +12324,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -11961,6 +12415,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12049,6 +12506,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12144,6 +12605,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12395,6 +12860,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12483,6 +12951,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'type'],
         pathParams: ['parent', 'type'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+          type: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12571,6 +13044,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'type'],
         pathParams: ['parent', 'type'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+          type: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12659,6 +13137,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'type'],
         pathParams: ['parent', 'type'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+          type: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12747,6 +13230,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'type'],
         pathParams: ['parent', 'type'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+          type: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12832,6 +13320,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+/fhir/[^/]+/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -12917,6 +13408,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -13005,6 +13500,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+/fhir/[^/]+/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -13090,6 +13588,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+/fhir/[^/]+/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -13178,6 +13679,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+/fhir/Patient/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -13263,6 +13767,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+/fhir/[^/]+/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -13348,6 +13855,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+/fhir/[^/]+/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -13436,6 +13946,11 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'type'],
         pathParams: ['parent', 'type'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+          type: '^[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -13524,6 +14039,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -13611,6 +14130,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent', 'resourceType'],
         pathParams: ['parent', 'resourceType'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -13696,6 +14219,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+/fhir/[^/]+/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -13781,6 +14307,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/fhirStores/[^/]+/fhir/[^/]+/[^/]+/_history/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14114,6 +14643,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14199,6 +14731,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14284,6 +14819,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14369,6 +14907,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14462,6 +15003,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14550,6 +15094,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14635,6 +15183,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14728,6 +15279,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14813,6 +15367,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14901,6 +15458,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -14996,6 +15557,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['resource'],
         pathParams: ['resource'],
+        pathParamPatterns: {
+          resource:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -15223,6 +15788,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -15308,6 +15877,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+/messages/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -15393,6 +15965,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+/messages/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -15486,6 +16061,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -15579,6 +16158,10 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent:
+            '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -15664,6 +16247,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/hl7V2Stores/[^/]+/messages/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -15842,6 +16428,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -15927,6 +16516,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -16020,6 +16612,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/datasets/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -16170,6 +16765,9 @@ export namespace healthcare_v1 {
         params,
         requiredParams: ['nlpService'],
         pathParams: ['nlpService'],
+        pathParamPatterns: {
+          nlpService: '^projects/[^/]+/locations/[^/]+/services/nlp$',
+        },
         context: this.context,
       };
       if (callback) {

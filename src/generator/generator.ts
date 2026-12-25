@@ -71,6 +71,10 @@ export class Generator {
     this.env.addFilter('cleanComments', filters.cleanComments);
     this.env.addFilter('camelify', filters.camelify);
     this.env.addFilter('getPathParams', filters.getPathParams);
+    this.env.addFilter(
+      'getReservedPathParamPatterns',
+      filters.getReservedPathParamPatterns
+    );
     this.env.addFilter('getSafeParamName', filters.getSafeParamName);
     this.env.addFilter('hasResourceParam', filters.hasResourceParam);
   }

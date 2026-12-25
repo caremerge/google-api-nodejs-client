@@ -25,15 +25,128 @@ import {
   BaseExternalAccountClient,
   GaxiosPromise,
   GoogleConfigurable,
-  createAPIRequest,
+  createAPIRequest as createUncheckedAPIRequest,
   MethodOptions,
   StreamMethodOptions,
   GlobalOptions,
   GoogleAuth,
   BodyResponseCallback,
   APIRequestContext,
+  APIRequestParams,
 } from 'googleapis-common';
 import {Readable} from 'stream';
+
+interface PathCheckedAPIRequestParams extends APIRequestParams {
+  pathParamPatterns?: {[name: string]: string};
+}
+
+/**
+ * Check the values bound to URL template path variables. A `.` or `..`
+ * segment would be resolved out of the path, so it is rejected. Reserved
+ * expansion (`{+name}`) leaves `/`, `?` and `#` unencoded, so those values
+ * must also match their discovery pattern, and `?` and `#` are percent-encoded
+ * so they stay part of the path.
+ */
+function checkPathParams(
+  parameters: PathCheckedAPIRequestParams
+): APIRequestParams {
+  const patterns = parameters.pathParamPatterns || {};
+  const options = parameters.options || {};
+  const context = parameters.context;
+  // Same precedence createAPIRequest uses when merging params.
+  const values: {[name: string]: unknown} = {};
+  [
+    context?.google?._options?.params,
+    context?._options?.params,
+    options.params,
+    parameters.params,
+  ].forEach(source => {
+    Object.keys(source || {}).forEach(key => {
+      if (source[key] !== undefined) {
+        values[key] = source[key];
+      }
+    });
+  });
+
+  let params = parameters.params;
+  const expression = /\{([^}]*)\}/g;
+  for (const template of [options.url, parameters.mediaUrl]) {
+    let match: RegExpExecArray | null;
+    while ((match = expression.exec(String(template || ''))) !== null) {
+      const operator = /^[+#./;?&]/.test(match[1]) ? match[1][0] : '';
+      if (operator === '?' || operator === '&') {
+        continue;
+      }
+      const reserved = operator === '+' || operator === '#';
+      const names = match[1]
+        .slice(operator.length)
+        .split(',')
+        .map(n => n.replace(/(\*|:\d+)$/, ''));
+      for (const name of names) {
+        // createAPIRequest maps `name_` to `name`, e.g. `resource_`.
+        const key = values[`${name}_`] !== undefined ? `${name}_` : name;
+        const value = values[key];
+        if (value === undefined) {
+          continue;
+        }
+        if (value !== null && typeof value === 'object') {
+          throw new Error(`Path parameter "${name}" must be a string.`);
+        }
+        const text = value === null ? '' : String(value);
+        const segments = reserved ? text.split('/') : [text];
+        if (segments.some(s => /^(\.|%2e){1,2}$/i.test(s))) {
+          throw new Error(
+            `Path parameter "${name}" must not contain "." or ".." segments.`
+          );
+        }
+        if (!reserved) {
+          continue;
+        }
+        const pattern = patterns[name];
+        if (pattern && !new RegExp(pattern).test(text)) {
+          throw new Error(
+            `Path parameter "${name}" does not match the pattern "${pattern}".`
+          );
+        }
+        const encoded = text.replace(/\?/g, '%3F').replace(/#/g, '%23');
+        if (encoded !== text) {
+          params = Object.assign({}, params, {[key]: encoded});
+        }
+      }
+    }
+  }
+  return params === parameters.params
+    ? parameters
+    : Object.assign({}, parameters, {params});
+}
+
+function createAPIRequest<T>(
+  parameters: PathCheckedAPIRequestParams
+): GaxiosPromise<T>;
+function createAPIRequest<T>(
+  parameters: PathCheckedAPIRequestParams,
+  callback: BodyResponseCallback<T>
+): void;
+function createAPIRequest<T>(
+  parameters: PathCheckedAPIRequestParams,
+  callback?: BodyResponseCallback<T>
+): void | GaxiosPromise<T> {
+  let checked: APIRequestParams;
+  try {
+    checked = checkPathParams(parameters);
+  } catch (e) {
+    const rejected = Promise.reject(e);
+    if (callback) {
+      rejected.catch(callback);
+      return;
+    }
+    return rejected;
+  }
+  if (callback) {
+    return createUncheckedAPIRequest<T>(checked, callback);
+  }
+  return createUncheckedAPIRequest<T>(checked);
+}
 
 export namespace container_v1 {
   export interface Options extends GlobalOptions {
@@ -3837,6 +3950,7 @@ export namespace container_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -3959,6 +4073,7 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {name: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -4085,6 +4200,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4175,6 +4293,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4262,6 +4383,7 @@ export namespace container_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -4346,6 +4468,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4430,6 +4555,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4521,6 +4649,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4613,6 +4744,7 @@ export namespace container_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
@@ -4700,6 +4832,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4788,6 +4923,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4875,6 +5013,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -4962,6 +5103,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5052,6 +5196,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5140,6 +5287,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5228,6 +5378,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5316,6 +5469,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5404,6 +5560,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5492,6 +5651,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5576,6 +5738,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5663,6 +5828,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -5994,6 +6162,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+/nodePools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6082,6 +6253,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6167,6 +6341,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+/nodePools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6252,6 +6429,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+/nodePools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6345,6 +6525,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6433,6 +6616,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+/nodePools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6521,6 +6707,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+/nodePools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6609,6 +6798,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+/nodePools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6697,6 +6889,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+/nodePools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -6782,6 +6977,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+/nodePools/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7033,6 +7231,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {
+          parent: '^projects/[^/]+/locations/[^/]+/clusters/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7132,6 +7333,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7216,6 +7420,9 @@ export namespace container_v1 {
         params,
         requiredParams: ['name'],
         pathParams: ['name'],
+        pathParamPatterns: {
+          name: '^projects/[^/]+/locations/[^/]+/operations/[^/]+$',
+        },
         context: this.context,
       };
       if (callback) {
@@ -7308,6 +7515,7 @@ export namespace container_v1 {
         params,
         requiredParams: ['parent'],
         pathParams: ['parent'],
+        pathParamPatterns: {parent: '^projects/[^/]+/locations/[^/]+$'},
         context: this.context,
       };
       if (callback) {
