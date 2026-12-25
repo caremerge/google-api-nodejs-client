@@ -10,7 +10,7 @@
 {% if m.fragment %}
  * @example
  * ```js
- * {{ m.fragment|safe|replace("\n", "\n * ") }}
+ * {{ m.fragment|cleanBlockComment|safe|replace("\n", "\n * ") }}
  * ```
 {% endif %}
  *
@@ -51,12 +51,12 @@
   const parameters = {
     options: Object.assign({
       url: (rootUrl + {{ ('/' + rootApi.servicePath + m.path)|buildurl|safe }}).replace(/([^:]\/)\/+/g, '$1'),
-      method: '{{ m.httpMethod }}'
+      method: {{ m.httpMethod|quote|safe }}
     }, options),
     params,
     {% if m.mediaUpload.protocols.simple.path %}mediaUrl: (rootUrl + {{ ('/' + m.mediaUpload.protocols.simple.path)|buildurl|safe }}).replace(/([^:]\/)\/+/g, '$1'),{% endif %}
-    requiredParams: [{% if m.parameterOrder.length %}'{{ m.parameterOrder|join("', '")|safe }}'{% endif %}],
-    pathParams: [{% if pathParams.length %}'{{ pathParams|join("', '")|safe }}'{% endif %}],
+    requiredParams: [{{ m.parameterOrder|quoteList|safe }}],
+    pathParams: [{{ pathParams|quoteList|safe }}],
     context: this.context,
   };
   if (callback) {

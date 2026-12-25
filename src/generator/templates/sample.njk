@@ -39,7 +39,7 @@ async function main() {
     {% for pname, p in method.parameters|dictsort %}
     {% if p.description %} // {{ p.description|cleanComments|safe|replace('\n', '\n// ') }}{% endif %}
 
-    {{ pname|cleanPropertyName|safe }}: {% if p.pattern %}'{{ p.pattern|unRegex }}'{% else %}'placeholder-value'{% endif %},
+    {{ pname|cleanPropertyName|safe }}: {% if p.pattern %}{{ p.pattern|unRegex|quote|safe }}{% else %}'placeholder-value'{% endif %},
     {% endfor %}
     {% endif %}
     {% if method.request %}

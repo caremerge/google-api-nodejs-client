@@ -23,8 +23,13 @@ import * as prettier from 'prettier';
 import * as minimist from 'yargs-parser';
 import {GaxiosError, request} from 'gaxios';
 import {DISCOVERY_URL} from './download';
-import {downloadDiscoveryDocs, ChangeSet} from './download';
+import {
+  downloadDiscoveryDocs,
+  isAllowedDiscoveryUrl,
+  ChangeSet,
+} from './download';
 import * as filters from './filters';
+import {validateSchema} from './validate';
 import {addFragments} from './samplegen';
 import {Disclaimer} from './disclaimer';
 
@@ -69,6 +74,9 @@ export class Generator {
     this.env.addFilter('getType', filters.getType);
     this.env.addFilter('cleanPropertyName', filters.cleanPropertyName);
     this.env.addFilter('cleanComments', filters.cleanComments);
+    this.env.addFilter('cleanBlockComment', filters.cleanBlockComment);
+    this.env.addFilter('quote', filters.quote);
+    this.env.addFilter('quoteList', filters.quoteList);
     this.env.addFilter('camelify', filters.camelify);
     this.env.addFilter('getPathParams', filters.getPathParams);
     this.env.addFilter('getSafeParamName', filters.getSafeParamName);
@@ -261,6 +269,11 @@ export class Generator {
       const file = await readFile(apiDiscoveryUrl, 'utf-8');
       filePath = await this.generate(apiDiscoveryUrl, JSON.parse(file));
     } else {
+      if (!isAllowedDiscoveryUrl(apiDiscoveryUrl)) {
+        throw new Error(
+          `Discovery URL must be an https URL on googleapis.com: ${apiDiscoveryUrl}`
+        );
+      }
       this.log(`Reading from url ${apiDiscoveryUrl}`);
       const res = await request<Schema>({url: apiDiscoveryUrl});
       filePath = await this.generate(apiDiscoveryUrl, res.data);
@@ -270,6 +283,7 @@ export class Generator {
 
   private async generate(apiDiscoveryUrl: string, schema: Schema) {
     this.logResult(apiDiscoveryUrl, 'Generating APIs...');
+    validateSchema(schema);
     const apiPath = path.join(srcPath, 'apis', schema.name);
     const exportFilename = path.join(apiPath, schema.version + '.ts');
     await mkdir(path.dirname(exportFilename), {recursive: true});

@@ -25,7 +25,11 @@ import * as http from 'http';
 describe(__filename, () => {
   nock.disableNetConnect();
   const discoveryUrl = 'https://www.googleapis.com/discovery/v1/apis/';
-  const fakeIndexPath = 'test/fixtures/index.json';
+  const fakeIndex = {
+    items: [
+      {id: 'fake:v1', discoveryRestUrl: 'https://fake.googleapis.com/path'},
+    ],
+  };
   const sandbox = sinon.createSandbox();
 
   afterEach(() => sandbox.restore());
@@ -81,10 +85,8 @@ describe(__filename, () => {
     const scopes = [
       nock('https://www.googleapis.com')
         .get('/discovery/v1/apis/')
-        .replyWithFile(200, fakeIndexPath, {
-          'Content-Type': 'application/json',
-        }),
-      nock('http://localhost:3030').get('/path').reply(200),
+        .reply(200, fakeIndex),
+      nock('https://fake.googleapis.com').get('/path').reply(200),
     ];
     const mkdirpStub = sandbox.stub(dn.gfs, 'mkdir').resolves();
     const writeFileStub = sandbox.stub(dn.gfs, 'writeFile');
@@ -101,10 +103,8 @@ describe(__filename, () => {
     const scopes = [
       nock('https://www.googleapis.com')
         .get('/discovery/v1/apis/')
-        .replyWithFile(200, fakeIndexPath, {
-          'Content-Type': 'application/json',
-        }),
-      nock('http://localhost:3030').get('/path').reply(200, {
+        .reply(200, fakeIndex),
+      nock('https://fake.googleapis.com').get('/path').reply(200, {
         revision: '1234',
       }),
     ];
@@ -123,6 +123,23 @@ describe(__filename, () => {
     assert(writeFileStub.calledOnce);
     assert(readFileStub.calledOnce);
     scopes.forEach(s => s.done());
+  });
+
+  it('should skip discovery docs hosted outside googleapis.com', async () => {
+    const index = nock('https://www.googleapis.com')
+      .get('/discovery/v1/apis/')
+      .replyWithFile(200, 'test/fixtures/index.json', {
+        'Content-Type': 'application/json',
+      });
+    const doc = nock('http://localhost:3030').get('/path').reply(200);
+    const writeFileStub = sandbox.stub(dn.gfs, 'writeFile');
+    sandbox.stub(dn.gfs, 'mkdir').resolves();
+    const downloadPath = path.join(__dirname, '../../discovery');
+    await dn.downloadDiscoveryDocs({discoveryUrl, downloadPath});
+    assert(writeFileStub.calledOnce);
+    index.done();
+    assert.ok(!doc.isDone());
+    nock.cleanAll();
   });
 
   it('should be invokable from the CLI', async () => {
